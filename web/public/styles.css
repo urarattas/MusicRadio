@@ -552,26 +552,6 @@ button {
   background: var(--amber-soft);
 }
 
-.stream-state {
-  margin-top: 16px;
-  font-size: 12.5px;
-  color: var(--ink-3);
-}
-
-.stream-state.is-error {
-  color: #ff8894;
-}
-
-.next-up {
-  margin-top: 6px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--ink-3);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* ---------------------------------------------------------------- 面板 */
 
 .panel {
@@ -690,22 +670,6 @@ button {
 
 .next-sep {
   opacity: 0.45;
-}
-
-.next-countdown {
-  margin-top: 13px;
-  height: 3px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.09);
-  overflow: hidden;
-}
-
-.next-countdown-fill {
-  height: 100%;
-  width: 0%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, var(--cyan), var(--amber));
-  transition: width 400ms linear;
 }
 
 /* 直播地址 */
@@ -839,37 +803,14 @@ button {
   color: var(--ink-3);
 }
 
-.live-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 9px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 80, 98, 0.3);
-  background: rgba(255, 80, 98, 0.08);
-  color: var(--live);
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.18em;
-}
-
-.live-pill i {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: currentColor;
-}
-
-.live-pill.is-off {
-  color: var(--ink-3);
-  border-color: var(--line);
-  background: transparent;
-}
-
 .status-text {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.status-text.is-error {
+  color: #ff8894;
 }
 
 .spacer {

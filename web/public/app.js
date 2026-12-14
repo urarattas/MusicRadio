@@ -32,8 +32,6 @@
     lyricsPanel: $('lyricsPanel'),
     lyrics: $('lyrics'),
     lyricsBadge: $('lyricsBadge'),
-    streamState: $('streamState'),
-    nextUp: $('nextUp'),
     nextArt: $('nextArt'),
     nextArtEmpty: $('nextArtEmpty'),
     nextTitle: $('nextTitle'),
@@ -41,12 +39,10 @@
     nextDuration: $('nextDuration'),
     nextHint: $('nextHint'),
     nextEta: $('nextEta'),
-    nextCountdown: $('nextCountdown'),
     streamUrl: $('streamUrl'),
     copyBtn: $('copyBtn'),
     cliMpv: $('cliMpv'),
     cliFfplay: $('cliFfplay'),
-    livePill: $('livePill'),
     statusText: $('statusText'),
     segmentInfo: $('segmentInfo'),
     toast: $('toast'),
@@ -103,9 +99,8 @@
   }
 
   function setStatus(message, isError) {
-    if (el.streamState.textContent !== message) el.streamState.textContent = message;
-    el.streamState.classList.toggle('is-error', Boolean(isError));
     if (el.statusText.textContent !== message) el.statusText.textContent = message;
+    el.statusText.classList.toggle('is-error', Boolean(isError));
   }
 
   /* ------------------------------------------------------------ 音频图 */
@@ -479,7 +474,6 @@
       el.nextDuration.textContent = '—';
       el.nextHint.textContent = '等待排期';
       el.nextEta.textContent = '—';
-      el.nextCountdown.style.width = '0%';
       return;
     }
 
@@ -500,16 +494,14 @@
     el.nextHint.textContent = next.played_at ? `预计 ${clockLabel(next.played_at)} 开播` : '排队中';
   }
 
-  /** 下一首倒计时：剩余时长 + 当前曲目剩余比例条 */
+  /** 下一首倒计时：剩余时长 */
   function updateNextCountdown(elapsed, duration) {
     if (!state.hasNext || !(duration > 0)) {
       el.nextEta.textContent = '—';
-      el.nextCountdown.style.width = '0%';
       return;
     }
     const remaining = Math.max(0, duration - elapsed);
     el.nextEta.textContent = `${fmtTime(remaining)} 后开播`;
-    el.nextCountdown.style.width = `${Math.max(0, Math.min(100, (remaining / duration) * 100)).toFixed(2)}%`;
   }
 
   function applyStreamUrl(url) {
@@ -545,12 +537,10 @@
     applyStreamUrl(payload.stream && payload.stream.m3u8 ? payload.stream.m3u8 : station.hls_url);
 
     el.onair.classList.toggle('is-off', !payload.is_online);
-    el.livePill.classList.toggle('is-off', !payload.is_online);
 
     if (!playing || !playing.song) {
       el.trackTitle.textContent = '等待开播';
       el.trackArtist.textContent = '管理后台上传歌曲后，这里会自动开播';
-      el.nextUp.textContent = '下一首 · —';
       updateProgress(0, 0);
       state.duration = 0;
       state.elapsed = 0;
@@ -575,13 +565,6 @@
       state.songId = song.id;
       setArtwork(song.art);
       renderLyrics(song.lyrics || '');
-    }
-
-    if (next && next.song) {
-      const label = next.song.artist ? `${next.song.artist} - ${next.song.title}` : next.song.title;
-      el.nextUp.textContent = `下一首 · ${label}`;
-    } else {
-      el.nextUp.textContent = '下一首 · —';
     }
 
     renderNext(next);
@@ -609,7 +592,7 @@
       if (state.online) {
         state.online = false;
         setStatus('与服务端连接中断，正在重试…', true);
-        el.livePill.classList.add('is-off');
+        el.onair.classList.add('is-off');
       }
     }
   }
