@@ -10,8 +10,9 @@ ENV npm_config_fund=false \
     npm_config_audit=false \
     npm_config_update_notifier=false
 
-COPY package.json ./
-RUN npm install --omit=dev --no-package-lock
+COPY package.json package-lock.json ./
+# 用 lockfile 安装，保证镜像内依赖与本地 / CI 完全一致
+RUN npm ci --omit=dev
 
 # ---------------------------------------------------------------------------
 # 运行时：Node + ffmpeg（切片与元数据探测都依赖它）
