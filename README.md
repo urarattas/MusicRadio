@@ -232,6 +232,50 @@ A：HLS 天然有缓冲延迟，本项目默认预留 3 个切片（约 12 秒�
 **Q：切歌时会有极短的停顿？**
 A：每首歌都是独立编码的文件，切歌处会插入 `#EXT-X-DISCONTINUITY`，播放器重算时间戳时可能出现一瞬缓冲。参考站用的是连续转码流，所以没有这个停顿；要完全消除得改成常驻实时混流，CPU 与运维成本都更高。
 
-## 11. 许可
+## 11. GitHub Actions 自动构建与发布
+
+仓库自带 [`.github/workflows/docker-publish.yml`](.github/workflows/docker-publish.yml)，推送即自动跑三段流水线：
+
+| 阶段 | 做什么 |
+| --- | --- |
+| `verify` | `npm ci` + `npm run verify`：语法检查、起服务、上传测试音频、真编码、切片、`ffmpeg` 真解码 |
+| `smoke` | 构建镜像并**真的跑起来**：`/healthz`、`/api/status`、m3u8 的 `#EXT-X-MEDIA-SEQUENCE` / `#EXT-X-TARGETDURATION`、下载一个切片校验体积、管理端 401/200 |
+| `publish` | 多架构（`linux/amd64` + `linux/arm64`）构建，推送到 `ghcr.io/<owner>/<repo>` |
+
+触发条件：推送到 `main`、打 `v*` 标签、手动 `workflow_dispatch`。PR 只验证、不推送。
+
+### 拉取与使用
+
+```bash
+# 公开包：直接拉
+docker pull ghcr.io/<owner>/<repo>:latest
+
+# 私有包：先用带 read:packages 的 PAT 登录
+echo "$CR_PAT" | docker login ghcr.io -u <你的用户名> --password-stdin
+docker pull ghcr.io/<owner>/<repo>:latest
+```
+
+用发布的镜像替代本地构建（compose 已支持 `IMAGE` 变量）：
+
+```bash
+IMAGE=ghcr.io/<owner>/<repo>:latest docker compose pull
+IMAGE=ghcr.io/<owner>/<repo>:latest docker compose up -d --no-build
+```
+
+打标签出正式版本：
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+# => ghcr.io/<owner>/<repo>:1.0.0 / :1.0 / :latest / :sha-xxxxxxx
+```
+
+注意事项：
+
+- 仓库名含大写字母时，工作流会自动转成小写（Docker 标签不允许大写）。
+- 首次发布后包默认私有；想匿名拉取就在 `GitHub → Packages → 该包 → Change visibility` 改成 public。
+- 工作流已显式声明 `packages: write`；若组织策略拦了 `GITHUB_TOKEN`，改用 PAT 存到 `secrets.GHCR_TOKEN` 并把 `login-action` 的 `password` 指过去。
+
+## 12. 许可
 
 MIT

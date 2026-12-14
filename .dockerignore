@@ -1,8 +1,10 @@
 .git
+.github
 .gitignore
 .gitattributes
 node_modules
 data
+verify-data
 *.log
 .env
 .env.*

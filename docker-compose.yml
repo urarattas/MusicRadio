@@ -3,7 +3,9 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: musicradio:latest
+    # 默认用本地源码构建；想直接跑 GitHub Packages 上的镜像，就设置
+    #   IMAGE=ghcr.io/<owner>/<repo>:latest docker compose up -d --no-build
+    image: ${IMAGE:-musicradio:latest}
     container_name: musicradio
     restart: unless-stopped
 

@@ -1,0 +1,215 @@
+name: Build & Publish
+
+# 触发：主分支推送、版本标签、PR（仅验证不推送）、手动
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# 同一分支的并发构建只保留最新一次
+concurrency:
+  group: docker-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  REGISTRY: ghcr.io
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  # ------------------------------------------------------------------
+  # 1. 代码自检 + 端到端验证（上传 --encode--切片--解码 全链路）
+  # ------------------------------------------------------------------
+  verify:
+    name: 自检（node --check + 端到端）
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: 安装 ffmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          ffmpeg -version | head -n 1
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 端到端自检
+        run: npm run verify
+
+  # ------------------------------------------------------------------
+  # 2. 构建镜像并真正跑起来冒烟（含 HLS 播放列表与切片）
+  # ------------------------------------------------------------------
+  smoke:
+    name: 镜像冒烟
+    runs-on: ubuntu-latest
+    needs: verify
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: 构建本地镜像
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: musicradio:smoke
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: 起容器并验证 HLS 链路
+        run: |
+          set -euo pipefail
+
+          docker run -d --name mr-smoke \
+            -p 18080:8080 -p 18081:8081 \
+            -e ADMIN_PASSWORD=smoke-pass-1234 \
+            -e DATA_DIR=/data \
+            musicradio:smoke
+
+          echo "等待 /healthz …"
+          ok=0
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:18080/healthz >/dev/null 2>&1; then ok=1; break; fi
+            sleep 2
+          done
+          if [ "$ok" != "1" ]; then
+            echo "::error:: 容器 120s 内没有就绪"
+            docker logs mr-smoke || true
+            exit 1
+          fi
+
+          echo "--- /api/status ---"
+          curl -fsS http://127.0.0.1:18080/api/status | tee /tmp/status.json
+          echo
+
+          echo "等待占位音轨就绪（m3u8 返回 200）…"
+          ready=0
+          for i in $(seq 1 45); do
+            code=$(curl -s -o /tmp/live.m3u8 -w '%{http_code}' http://127.0.0.1:18080/hls/main/aac_hifi.m3u8 || true)
+            if [ "$code" = "200" ] && grep -q '^#EXTM3U' /tmp/live.m3u8; then ready=1; break; fi
+            sleep 2
+          done
+          if [ "$ready" != "1" ]; then
+            echo "::error:: m3u8 没有就绪（最后状态码 $code）"
+            cat /tmp/live.m3u8 || true
+            docker logs mr-smoke || true
+            exit 1
+          fi
+
+          echo "--- 播放列表 ---"
+          cat /tmp/live.m3u8
+          grep -q '^#EXT-X-MEDIA-SEQUENCE:' /tmp/live.m3u8 || { echo "::error:: 缺少 EXT-X-MEDIA-SEQUENCE"; exit 1; }
+          grep -q '^#EXT-X-TARGETDURATION:' /tmp/live.m3u8 || { echo "::error:: 缺少 EXT-X-TARGETDURATION"; exit 1; }
+
+          seg=$(grep -m1 '^seg/' /tmp/live.m3u8 || true)
+          if [ -z "$seg" ]; then echo "::error:: 播放列表里没有切片"; exit 1; fi
+
+          echo "--- 切片 $seg ---"
+          curl -fsS "http://127.0.0.1:18080/hls/main/$seg" -o /tmp/seg.ts
+          size=$(wc -c < /tmp/seg.ts)
+          echo "size=${size} bytes"
+          if [ "$size" -lt 1000 ]; then echo "::error:: 切片过小（$size 字节）"; exit 1; fi
+          head -c 1 /tmp/seg.ts | od -An -tx1 | grep -q '47' || echo "提示：首个字节不是 0x47（非 TS 同步字节）"
+
+          echo "--- 管理端鉴权 ---"
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18081/api/admin/overview)
+          [ "$code" = "401" ] || { echo "::error:: 未登录应返回 401，实际 $code"; exit 1; }
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:18081/api/admin/login \
+            -H 'content-type: application/json' -H 'x-requested-with: fetch' \
+            -d '{"password":"smoke-pass-1234"}')
+          [ "$code" = "200" ] || { echo "::error:: 登录应返回 200，实际 $code"; exit 1; }
+
+          echo "冒烟通过"
+
+      - name: 失败时输出容器日志
+        if: failure()
+        run: docker logs mr-smoke || true
+
+      - name: 清理容器
+        if: always()
+        run: docker rm -f mr-smoke || true
+
+  # ------------------------------------------------------------------
+  # 3. 多架构构建并推送到 GitHub Packages（ghcr.io）
+  # ------------------------------------------------------------------
+  publish:
+    name: 推送到 GitHub Packages
+    runs-on: ubuntu-latest
+    needs: smoke
+    if: github.event_name != 'pull_request'
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 计算镜像名（仓库名可能带大写，必须转小写）
+        id: meta
+        run: echo "image=${REGISTRY}/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: 登录 ghcr.io
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 生成标签
+        id: tags
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.meta.outputs.image }}
+          tags: |
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,prefix=sha-,format=short
+            type=raw,value=latest,enable=${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+          labels: |
+            org.opencontainers.image.title=MusicRadio
+            org.opencontainers.image.description=Self-hosted 24/7 HLS music radio with a LAN-only admin console
+
+      - name: 构建并推送（amd64 + arm64）
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+          labels: ${{ steps.tags.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: 写入构建摘要
+        run: |
+          {
+            echo "### 镜像已发布到 GitHub Packages"
+            echo ""
+            echo '```'
+            echo "docker pull ${{ steps.meta.outputs.image }}:latest"
+            echo '```'
+            echo ""
+            echo "标签："
+            echo '```'
+            echo "${{ steps.tags.outputs.tags }}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
