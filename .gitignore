@@ -1,0 +1,28 @@
+# 依赖
+node_modules/
+
+# 运行时数据：曲库、切片、封面、排期库、临时文件
+data/*
+!data/.gitkeep
+verify-data/
+
+# 机密
+.env
+.env.local
+*.pem
+*.key
+
+# 日志与编辑器
+*.log
+npm-debug.log*
+yarn-error.log*
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+
+# 测试产物
+coverage/
+*.tsbuildinfo

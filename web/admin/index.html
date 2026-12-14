@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>MusicRadio · 管理控制台</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="./admin.css" />
+</head>
+<body>
+  <!-- 登录层：默认可见，启动时先请求 /api/admin/session，已登录则直接进入控制台 -->
+  <div class="login" id="login-view">
+    <form class="login__card" id="login-form" novalidate>
+      <div class="login__mark"><span data-icon="settings" data-icon-size="20"></span></div>
+      <div class="login__intro">
+        <h1 class="login__title">MusicRadio</h1>
+        <p class="login__sub">24/7 HLS 电台 · 管理控制台</p>
+      </div>
+      <label class="field">
+        <span class="field__label">管理密码</span>
+        <input class="input" id="login-password" type="password" name="password" autocomplete="current-password" placeholder="输入 ADMIN_PASSWORD" required />
+      </label>
+      <p class="form-msg" id="login-msg" role="alert" hidden></p>
+      <button class="btn btn--primary btn--block" id="login-submit" type="submit">进入控制台</button>
+      <p class="login__hint">登录状态由 HttpOnly Cookie 维持，密码不会写入浏览器存储。控制台仅监听局域网，默认端口 8081。</p>
+    </form>
+  </div>
+  <noscript><p class="noscript">管理控制台需要启用 JavaScript。</p></noscript>
+
+  <!-- 控制台外壳 -->
+  <div class="app" id="app-view" hidden>
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="brand__mark" data-icon="note" data-icon-size="17"></span>
+        <span class="brand__text"><strong>MusicRadio</strong><small>Admin</small></span>
+      </div>
+      <nav class="nav" id="nav" aria-label="控制台导航">
+        <button class="nav__item is-active" type="button" data-view="dashboard"><span class="nav__icon" data-icon="dashboard" data-icon-size="18"></span><span class="nav__label">总览</span></button>
+        <button class="nav__item" type="button" data-view="upload"><span class="nav__icon" data-icon="upload" data-icon-size="18"></span><span class="nav__label">上传</span></button>
+        <button class="nav__item" type="button" data-view="library"><span class="nav__icon" data-icon="library" data-icon-size="18"></span><span class="nav__label">曲库</span></button>
+        <button class="nav__item" type="button" data-view="schedule"><span class="nav__icon" data-icon="schedule" data-icon-size="18"></span><span class="nav__label">排期</span></button>
+        <button class="nav__item" type="button" data-view="settings"><span class="nav__icon" data-icon="settings" data-icon-size="18"></span><span class="nav__label">设置</span></button>
+        <button class="nav__item" type="button" data-view="logs"><span class="nav__icon" data-icon="logs" data-icon-size="18"></span><span class="nav__label">日志</span></button>
+      </nav>
+      <div class="sidebar__foot">
+        <p class="sidebar__note">ADMIN · 8081<br />仅限局域网访问</p>
+      </div>
+    </aside>
+
+    <div class="shell">
+      <header class="topbar">
+        <div class="topbar__id">
+          <h1 class="topbar__title" id="top-station">控制台</h1>
+          <span class="onair" id="top-onair" title="直播状态"><i class="onair__dot" aria-hidden="true"></i><span class="onair__text">待机</span></span>
+        </div>
+        <div class="topbar__url">
+          <span class="topbar__url-label">M3U8</span>
+          <code id="top-m3u8">—</code>
+          <button class="icon-btn" id="btn-copy" type="button" title="复制 m3u8 地址" aria-label="复制 m3u8 地址" data-icon="copy" data-icon-size="15"></button>
+        </div>
+        <button class="btn btn--ghost btn--sm topbar__logout" id="btn-logout" type="button"><span data-icon="logout" data-icon-size="15"></span><span>登出</span></button>
+      </header>
+
+      <main class="main" id="main">
+        <!-- ============================ 总览 ============================ -->
+        <section class="view is-active" data-view="dashboard" id="view-dashboard">
+          <div class="alert" id="dash-ffmpeg-alert" hidden>
+            <span class="alert__icon" data-icon="warn" data-icon-size="18"></span>
+            <div class="alert__body">
+              <p class="alert__title">ffmpeg 不可用</p>
+              <p class="alert__text">服务端未检测到 ffmpeg，上传的歌曲无法编码，排期也不会继续推进。请在服务器安装 ffmpeg 并确认它在 PATH 中，然后重启服务。</p>
+            </div>
+          </div>
+
+          <div class="grid grid--dash">
+            <article class="panel panel--now">
+              <header class="panel__head">
+                <h2 class="eyebrow">正在播放</h2>
+                <span class="badge badge--disabled" id="dash-live">待机</span>
+              </header>
+              <div class="now">
+                <div class="now__art">
+                  <img id="dash-art" alt="" hidden />
+                  <span class="now__ph" id="dash-art-ph" data-icon="note" data-icon-size="28"></span>
+                </div>
+                <div class="now__meta">
+                  <h3 class="now__title" id="dash-title">当前没有曲目在播</h3>
+                  <p class="now__artist" id="dash-artist">等待曲库编码完成</p>
+                  <div class="now__progress">
+                    <div class="bar"><i class="bar__fill" id="dash-progress"></i></div>
+                    <div class="bar__meta"><span id="dash-elapsed">0:00</span><span id="dash-duration">0:00</span></div>
+                  </div>
+                </div>
+              </div>
+              <div class="next">
+                <span class="eyebrow">下一首</span>
+                <p class="next__line" id="dash-next">—</p>
+                <p class="next__meta" id="dash-next-meta">等待排期生成</p>
+              </div>
+            </article>
+
+            <div class="stack">
+              <article class="panel">
+                <header class="panel__head">
+                  <h2 class="eyebrow">曲库</h2>
+                  <span class="mono muted" id="dash-lib-total">—</span>
+                </header>
+                <div class="stats">
+                  <div class="stat stat--ok"><p class="stat__value" id="dash-ready">0</p><p class="stat__label">就绪</p></div>
+                  <div class="stat stat--warn"><p class="stat__value" id="dash-pending">0</p><p class="stat__label">待编码</p></div>
+                  <div class="stat stat--err"><p class="stat__value" id="dash-error">0</p><p class="stat__label">失败</p></div>
+                  <div class="stat"><p class="stat__value" id="dash-disabled">0</p><p class="stat__label">停用</p></div>
+                </div>
+                <div class="kv kv--mt">
+                  <div class="kv__row"><span class="kv__k">总时长</span><span class="kv__v mono" id="dash-lib-duration">0:00</span></div>
+                </div>
+              </article>
+
+              <article class="panel">
+                <header class="panel__head">
+                  <h2 class="eyebrow">编码队列</h2>
+                  <span class="badge badge--disabled" id="dash-enc-badge">空闲</span>
+                </header>
+                <p class="enc__title" id="dash-enc-title">没有正在编码的曲目</p>
+                <div class="bar bar--cyan"><i class="bar__fill" id="dash-enc-progress"></i></div>
+                <div class="bar__meta"><span id="dash-enc-percent">0%</span><span id="dash-enc-queue">队列 0</span></div>
+              </article>
+
+              <article class="panel">
+                <header class="panel__head"><h2 class="eyebrow">收听与运行</h2></header>
+                <div class="kv">
+                  <div class="kv__row"><span class="kv__k">当前听众</span><span class="kv__v mono" id="dash-listeners">0</span></div>
+                  <div class="kv__row"><span class="kv__k">独立听众</span><span class="kv__v mono" id="dash-unique">0</span></div>
+                  <div class="kv__row"><span class="kv__k">运行时长</span><span class="kv__v mono" id="dash-uptime">—</span></div>
+                  <div class="kv__row"><span class="kv__k">ffmpeg</span><span class="kv__v mono" id="dash-ffmpeg-state">—</span></div>
+                </div>
+              </article>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================ 上传 ============================ -->
+        <section class="view" data-view="upload" id="view-upload">
+          <div class="grid grid--upload">
+            <article class="panel">
+              <header class="panel__head">
+                <h2 class="eyebrow">上传曲目</h2>
+                <span class="panel__hint">上传后自动进入编码队列</span>
+              </header>
+              <div class="drop" id="drop" role="button" tabindex="0" aria-label="点击或拖入音频文件上传">
+                <span class="drop__icon" data-icon="upload" data-icon-size="30"></span>
+                <p class="drop__title">把音频文件拖到这里</p>
+                <p class="drop__hint">或点击选择文件，支持一次选择多个</p>
+                <p class="drop__accept">FLAC · MP3 · M4A · AAC · OGG · OPUS · WAV · AIFF · WMA</p>
+                <input class="drop__input" id="file-input" type="file" accept=".flac,.mp3,.m4a,.aac,.ogg,.opus,.wav,.aiff,.wma" multiple hidden />
+              </div>
+              <div class="upload-actions">
+                <button class="btn btn--ghost btn--sm" type="button" id="btn-import">扫描导入目录</button>
+                <button class="btn btn--ghost btn--sm" type="button" id="btn-upload-clear">清空列表</button>
+              </div>
+              <div class="upload-overall" id="upload-overall-wrap" hidden>
+                <div class="bar"><i class="bar__fill" id="upload-overall"></i></div>
+                <span class="mono upload-overall__label" id="upload-overall-label">0%</span>
+              </div>
+              <p class="upload-summary" id="upload-summary" hidden></p>
+              <ul class="upload-list" id="upload-list"></ul>
+              <p class="empty" id="upload-empty">尚未选择文件。拖入或选择音频文件后，这里会显示每个文件的上传进度。</p>
+            </article>
+
+            <article class="panel">
+              <header class="panel__head">
+                <h2 class="eyebrow">导入结果</h2>
+                <span class="panel__hint">服务端默认导入目录</span>
+              </header>
+              <div class="import" id="import-result">
+                <p class="empty">尚未扫描。点击「扫描导入目录」，服务端会读取默认目录并把新文件加入编码队列。</p>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <!-- ============================ 曲库 ============================ -->
+        <section class="view" data-view="library" id="view-library">
+          <div class="toolbar">
+            <div class="search">
+              <span class="search__icon" data-icon="search" data-icon-size="16"></span>
+              <input class="input" id="lib-q" type="search" placeholder="搜索标题 / 歌手 / 专辑" autocomplete="off" />
+            </div>
+            <select class="input input--select" id="lib-status" aria-label="按状态筛选">
+              <option value="">全部状态</option>
+              <option value="ready">就绪</option>
+              <option value="pending">待编码</option>
+              <option value="error">编码失败</option>
+              <option value="disabled">已停用</option>
+            </select>
+            <button class="btn btn--ghost btn--sm" type="button" id="btn-lib-refresh">刷新</button>
+            <span class="toolbar__count" id="lib-count">—</span>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th class="col-sticky">曲目</th>
+                  <th>歌手</th>
+                  <th>专辑</th>
+                  <th class="num">时长</th>
+                  <th>格式 / 码率</th>
+                  <th>状态</th>
+                  <th class="num">大小</th>
+                  <th class="col-actions">操作</th>
+                </tr>
+              </thead>
+              <tbody id="lib-body"></tbody>
+            </table>
+            <p class="empty empty--table" id="lib-empty">正在加载曲库…</p>
+          </div>
+          <div class="pager">
+            <button class="btn btn--ghost btn--sm" type="button" id="lib-prev">上一页</button>
+            <span class="pager__range" id="lib-range">0–0 / 0</span>
+            <button class="btn btn--ghost btn--sm" type="button" id="lib-next">下一页</button>
+          </div>
+        </section>
+
+        <!-- ============================ 排期 ============================ -->
+        <section class="view" data-view="schedule" id="view-schedule">
+          <article class="panel">
+            <header class="panel__head">
+              <h2 class="eyebrow">播出排期</h2>
+              <div class="panel__actions">
+                <button class="btn btn--ghost btn--sm" type="button" id="btn-sch-refresh">刷新</button>
+                <button class="btn btn--danger btn--sm" type="button" id="btn-sch-restart">重建排期</button>
+              </div>
+            </header>
+            <p class="panel__hint">当前曲目与未来 30 条。重建排期会让直播流插入不连续标记，听众可能短暂重连。</p>
+            <div class="sch-now" id="sch-current" hidden></div>
+            <ol class="schedule" id="sch-list"></ol>
+            <p class="empty" id="sch-empty">正在加载排期…</p>
+          </article>
+        </section>
+
+        <!-- ============================ 设置 ============================ -->
+        <section class="view" data-view="settings" id="view-settings">
+          <form class="settings" id="settings-form" novalidate>
+            <div class="settings__groups" id="settings-groups"><p class="empty">正在读取设置…</p></div>
+            <div class="savebar">
+              <span class="savebar__state" id="settings-state">加载中…</span>
+              <button class="btn btn--ghost btn--sm" type="button" id="btn-settings-reset">放弃改动</button>
+              <button class="btn btn--primary" type="submit" id="btn-settings-save" disabled>保存改动</button>
+            </div>
+          </form>
+        </section>
+
+        <!-- ============================ 日志 ============================ -->
+        <section class="view" data-view="logs" id="view-logs">
+          <article class="panel">
+            <header class="panel__head">
+              <h2 class="eyebrow">运行日志</h2>
+              <div class="panel__actions">
+                <span class="panel__hint">每 5 秒刷新，仅当日志页可见时</span>
+                <button class="btn btn--ghost btn--sm" type="button" id="btn-logs-refresh">刷新</button>
+              </div>
+            </header>
+            <div class="logs" id="logs-list"></div>
+            <p class="empty" id="logs-empty">正在加载日志…</p>
+          </article>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div class="toasts" id="toasts" aria-live="polite" aria-atomic="false"></div>
+  <div id="modal-root"></div>
+  <script src="./admin.js" defer></script>
+</body>
+</html>

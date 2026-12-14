@@ -1,0 +1,45 @@
+services:
+  musicradio:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: musicradio:latest
+    container_name: musicradio
+    restart: unless-stopped
+
+    ports:
+      # 公开站点（播放地址）：播放器 + HLS 直播流，默认所有网卡
+      - "${PUBLIC_BIND:-0.0.0.0}:8080:8080"
+      # 管理控制台：同样默认所有网卡，局域网可直接访问。
+      # 两道防线：ADMIN_ALLOW 只放行内网来源；口令 + 签名会话 + 登录失败限速。
+      # 注意 NAT 环境（如 Docker Desktop）可能把客户端 IP 改写成网关地址，
+      # 所以不要在路由器/防火墙上把 8081 映射到公网；只想本机用就把 ADMIN_BIND 设为 127.0.0.1。
+      - "${ADMIN_BIND:-0.0.0.0}:8081:8081"
+
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?请在 .env 中设置 ADMIN_PASSWORD}
+      SESSION_SECRET: ${SESSION_SECRET:-}
+      ADMIN_ALLOW: ${ADMIN_ALLOW:-loopback,private}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-512}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+
+    volumes:
+      # 曲库、切片、封面、排期数据库都在这一个目录里，备份它即可
+      - ./data:/data
+      # 可选：把宿主机音乐目录只读挂进来，在后台点「扫描导入目录」
+      # - ./music:/data/inbox:ro
+
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 25s
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
