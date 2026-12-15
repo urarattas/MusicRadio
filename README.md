@@ -232,6 +232,30 @@ A：HLS 天然有缓冲延迟，本项目默认预留 3 个切片（约 12 秒�
 **Q：切歌时会有极短的停顿？**
 A：每首歌都是独立编码的文件，切歌处会插入 `#EXT-X-DISCONTINUITY`，播放器重算时间戳时可能出现一瞬缓冲。参考站用的是连续转码流，所以没有这个停顿；要完全消除得改成常驻实时混流，CPU 与运维成本都更高。
 
+**Q：容器起来就退出，日志是 `EACCES: permission denied, open '/app/server/index.js'`？**
+A：容器用非 root 的 `node`（uid 1000）跑，但镜像里 `/app` 的文件权限被构建环境（Windows 上构建尤其常见）收得太紧。最新 Dockerfile 已用 `COPY --chown=node:node` + `chmod -R a+rX /app /data` 修掉，拉到新代码后重建：
+
+```bash
+docker compose build --no-cache
+docker compose up -d
+```
+
+如果是用 CI 发布的镜像，把这次修复推到 `main`，等 Actions 重新发布后再 `docker pull`。
+
+**Q：日志提示 `/data` 不可写 / `EACCES` 指向数据目录？**
+A：Linux 宿主机用 bind mount 时，`./data` 往往归 root 所有，而容器内进程是 uid 1000。两种解法：
+
+```bash
+sudo chown -R 1000:1000 ./data        # 推荐：改宿主机目录属主
+# 或者改成命名卷，属主由镜像初始化
+# volumes:  - musicradio-data:/data
+```
+
+现在服务启动时会先探测写权限，不可写会直接打印上面这条提示并退出，不再留一堆看不懂的报错。
+
+**Q：容器启动时报错退出，怎么看原因？**
+A：`docker compose logs --tail=50 musicradio`。启动阶段的三类硬失败都有明确中文提示：端口被占用、数据目录不可写/不可创建、ffmpeg 缺失（缺失不会退出，只会让编码失败）。
+
 ## 11. GitHub Actions 自动构建与发布
 
 仓库自带 [`.github/workflows/docker-publish.yml`](.github/workflows/docker-publish.yml)，推送即自动跑三段流水线：

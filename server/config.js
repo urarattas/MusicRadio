@@ -38,7 +38,24 @@ const dirs = {
 };
 
 for (const dir of Object.values(dirs)) {
-  fs.mkdirSync(dir, { recursive: true });
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+  } catch (err) {
+    console.error(`[启动失败] 无法创建目录 ${dir}：${err.code || ''} ${err.message}`);
+    console.error(`提示：容器以 uid=1000 的 node 用户运行；若用了 bind mount，请在宿主机执行  sudo chown -R 1000:1000 <该目录>`);
+    process.exit(1);
+  }
+}
+
+// 写权限自检：Linux 宿主机 bind mount 最常见的问题就是 /data 归 root 所有
+try {
+  const probe = path.join(dataDir, '.write-probe');
+  fs.writeFileSync(probe, 'ok');
+  fs.rmSync(probe, { force: true });
+} catch (err) {
+  console.error(`[启动失败] 数据目录 ${dataDir} 不可写：${err.code || ''} ${err.message}`);
+  console.error('提示：请在宿主机执行  sudo chown -R 1000:1000 <宿主机数据目录>  后重启容器（容器内 node 用户 uid=1000）');
+  process.exit(1);
 }
 
 let version = '0.0.0';
